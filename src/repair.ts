@@ -22,10 +22,8 @@ export function repairJsonString(raw: string): string {
   // Strip trailing semicolon if present
   s = s.replace(/;\s*$/, "");
 
-  // Normalize Python-style booleans and None
-  s = s.replace(/\bTrue\b/g, "true");
-  s = s.replace(/\bFalse\b/g, "false");
-  s = s.replace(/\bNone\b/g, "null");
+  // Normalize Python literals only outside quotes so string data is left intact
+  s = replacePythonLiteralsOutsideStrings(s);
 
   // Replace single-quoted string values/keys with double-quoted ones
   // Handles strings with escaped single quotes
@@ -40,6 +38,58 @@ export function repairJsonString(raw: string): string {
   s = s.replace(/,\s*([}\]])/g, "$1");
 
   return s;
+}
+
+const PYTHON_LITERALS: Record<string, string> = {
+  True: "true",
+  False: "false",
+  None: "null",
+};
+
+function pythonLiteralAt(input: string, index: number): string | undefined {
+  for (const word of ["True", "False", "None"]) {
+    if (!input.startsWith(word, index)) continue;
+    const next = input[index + word.length];
+    if (next === undefined || !/[A-Za-z0-9_]/.test(next)) return word;
+  }
+  return undefined;
+}
+
+function replacePythonLiteralsOutsideStrings(input: string): string {
+  let out = "";
+  let i = 0;
+  while (i < input.length) {
+    const quote = input[i];
+    if (quote === '"' || quote === "'") {
+      let j = i + 1;
+      while (j < input.length) {
+        if (input[j] === "\\") {
+          j += 2;
+          continue;
+        }
+        if (input[j] === quote) {
+          j += 1;
+          break;
+        }
+        j += 1;
+      }
+      out += input.slice(i, j);
+      i = j;
+      continue;
+    }
+
+    const word = pythonLiteralAt(input, i);
+    const atBoundary = i === 0 || !/[A-Za-z0-9_]/.test(input[i - 1]);
+    if (word && atBoundary) {
+      out += PYTHON_LITERALS[word];
+      i += word.length;
+      continue;
+    }
+
+    out += input[i];
+    i += 1;
+  }
+  return out;
 }
 
 export function parseAndRepairJson(input: string): RepairResult {
